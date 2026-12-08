@@ -5,6 +5,7 @@ from datetime import datetime
 
 from subzero.language import Language
 from guessit import guessit
+from subliminal_patch.exceptions import ForbiddenError
 from subliminal_patch.http import RetryingCFSession
 from subliminal_patch.subtitle import guess_matches
 from subliminal_patch.providers.mixins import ProviderSubtitleArchiveMixin
@@ -26,6 +27,11 @@ from requests.cookies import RequestsCookieJar
 
 
 logger = logging.getLogger(__name__)
+
+
+def _check_challenge(response, **kwargs):
+    if response.headers.get("cf-mitigated") == "challenge":
+        raise ForbiddenError("TurkceAltyazi.org requires browser verification")
 
 
 class TurkceAltyaziOrgSubtitle(Subtitle):
@@ -170,6 +176,7 @@ class TurkceAltyaziOrgProvider(Provider, ProviderSubtitleArchiveMixin):
 
     def initialize(self):
         self.session = RetryingCFSession()
+        self.session.hooks["response"].append(_check_challenge)
         if self.user_agent and self.user_agent != "":
             self.session.headers["User-Agent"] = self.user_agent
         else:
@@ -188,8 +195,7 @@ class TurkceAltyaziOrgProvider(Provider, ProviderSubtitleArchiveMixin):
 
         rr = self.session.get(self.server_url, allow_redirects=False, timeout=10)
         if rr.status_code == 403:
-            logger.info("Cookies expired")
-            raise AuthenticationError("Cookies with User Agent are not valid anymore")
+            raise AuthenticationError("TurkceAltyazi.org denied access (HTTP 403)")
 
     def terminate(self):
         self.session.close()
